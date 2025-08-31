@@ -1,0 +1,193 @@
+{
+  "tesseract_path": "C:\\\\Program Files\\\\Tesseract-OCR\\\\tesseract.exe",
+  "language": "vie+eng",
+  "region": "904,329,322,411",
+  "wait_time": 0.1,
+  "retry_interval": 0.1,
+  "match_type": "contains",
+  "repeat": true,
+  "only_yellow": true,
+  "granularity": "word",
+  "timeout_seconds": 0.1,
+  "letters_only": true,
+  "psm": null,
+  "yellow_target": "#FFD200",
+  "yellow_tolerance_hsv": [
+    10,
+    10,
+    10
+  ],
+  "yellow_min_ratio": 0.08,
+  "yellow_min_sv": [
+    50,
+    120
+  ],
+  "use_image_mode": false,
+  "image_folder": "c:\\\\best\\\\autoclick\\\\img",
+  "image_threshold": 0.88,
+  "image_scales": "1.0,0.9,1.1",
+  "image_color_verify": true,
+  "image_color_tolerance_hsv": [
+    10,
+    10,
+    10
+  ],
+  "click_backend": "global",
+  "target_window": "Thien Long",
+  "steps": [
+    {
+      "mode": "image",
+      "text": "npc5",
+      "action": "click",
+      "wait_time": 0.12,
+      "click_delay": 100,
+      "wait_for_click": 0.12,
+      "number_of_clicks": 1,
+      "row_require_any": "",
+      "row_tolerance": 5
+    },
+    {
+      "mode": "image",
+      "text": "check",
+      "action": "click",
+      "wait_time": 0.05,
+      "click_delay": 100,
+      "wait_for_click": 0.05,
+      "number_of_clicks": 1,
+      "row_require_any": "",
+      "row_tolerance": 5
+    },
+    {
+      "mode": "image",
+      "text": "bangtinh",
+      "action": "click",
+      "wait_time": 0.01,
+      "click_delay": 100,
+      "wait_for_click": 0.25,
+      "number_of_clicks": 1,
+      "row_require_any": "",
+      "row_tolerance": 5
+    },
+    {
+      "mode": "image",
+      "text": "luctinh",
+      "action": "click",
+      "wait_time": 0.01,
+      "click_delay": 100,
+      "wait_for_click": 0.25,
+      "number_of_clicks": 1,
+      "row_require_any": "",
+      "row_tolerance": 5
+    },
+    {
+      "mode": "image",
+      "text": "hoangtinh",
+      "action": "click",
+      "wait_time": 0.01,
+      "click_delay": 100,
+      "wait_for_click": 0.25,
+      "number_of_clicks": 1,
+      "row_require_any": "",
+      "row_tolerance": 5
+    },
+    {
+      "mode": "image",
+      "text": "honhan",
+      "action": "click",
+      "wait_time": 0.01,
+      "click_delay": 100,
+      "wait_for_click": 0.25,
+      "number_of_clicks": 1,
+      "row_require_any": "",
+      "row_tolerance": 5
+    },
+    {
+      "mode": "image",
+      "text": "mieunhan",
+      "action": "click",
+      "wait_time": 0.01,
+      "click_delay": 100,
+      "wait_for_click": 0.25,
+      "number_of_clicks": 1,
+      "row_require_any": "",
+      "row_tolerance": 0
+    },
+    {
+      "mode": "image",
+      "text": "lamtinh",
+      "action": "click",
+      "wait_time": 0.01,
+      "click_delay": 100,
+      "wait_for_click": 0.25,
+      "number_of_clicks": 1,
+      "row_require_any": "",
+      "row_tolerance": 5
+    },
+    {
+      "mode": "image",
+      "text": "hongtinh",
+      "action": "click",
+      "wait_time": 0.01,
+      "click_delay": 100,
+      "wait_for_click": 0.25,
+      "number_of_clicks": 1,
+      "row_require_any": "",
+      "row_tolerance": 5
+    },
+    {
+      "mode": "image",
+      "text": "hongbao",
+      "action": "click",
+      "wait_time": 0.01,
+      "click_delay": 100,
+      "wait_for_click": 0.25,
+      "number_of_clicks": 1,
+      "row_require_any": "",
+      "row_tolerance": 5
+    },
+    {
+      "mode": "image",
+      "text": "chinhxac",
+      "action": "click",
+      "wait_time": 0.01,
+      "click_delay": 100,
+      "wait_for_click": 0.25,
+      "number_of_clicks": 1,
+      "row_require_any": "",
+      "row_tolerance": 5
+    },
+    {
+      "mode": "image",
+      "text": "netranh",
+      "action": "click",
+      "wait_time": 0.01,
+      "click_delay": 1,
+      "wait_for_click": 0.25,
+      "number_of_clicks": 1,
+      "row_require_any": "",
+      "row_tolerance": 1
+    },
+    {
+      "mode": "image",
+      "text": "khangdoc",
+      "action": "click",
+      "wait_time": 0.01,
+      "click_delay": 100,
+      "wait_for_click": 0.25,
+      "number_of_clicks": 1,
+      "row_require_any": "",
+      "row_tolerance": 5
+    },
+    {
+      "mode": "image",
+      "text": "bienthach",
+      "action": "click",
+      "wait_time": 0.01,
+      "click_delay": 100,
+      "wait_for_click": 0.25,
+      "number_of_clicks": 1,
+      "row_require_any": "",
+      "row_tolerance": 5
+    }
+  ]
+}

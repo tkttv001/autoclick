@@ -1,0 +1,20 @@
+{
+    "region": {
+        "x": 100,
+        "y": 100,
+        "width": 800,
+        "height": 600
+    },
+    "ocr_settings": {
+        "granularity": "word",
+        "only_yellow": true,
+        "letters_only": false,
+        "psm": 6
+    },
+    "automation": {
+        "wait_time": 1.0,
+        "timeout_seconds": 30,
+        "max_attempts": 3
+    },
+    "steps": []
+}
