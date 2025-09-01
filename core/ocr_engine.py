@@ -885,6 +885,116 @@ def match_templates_any(
     except Exception:
         return None
 
+def match_templates_all(
+    img_bgr: np.ndarray,
+    templates: List[Dict],
+    threshold: float = 0.85,
+    use_gray: bool = True,
+    scales: Optional[List[float]] = None,
+    color_verify: bool = False,
+    color_tolerance_hsv: Tuple[int, int, int] = (10, 10, 10),
+) -> List[Dict]:
+    """Find ALL matches of templates in the given image above threshold.
+    Returns list of dicts [{'template','bbox','score'}, ...] in local coordinates.
+    Similar to match_templates_any but returns all matches instead of just the best one.
+    """
+    try:
+        if not isinstance(templates, list) or not templates:
+            return []
+        src_gray = cv2.cvtColor(img_bgr, cv2.COLOR_BGR2GRAY) if use_gray else None
+        scales = scales or [1.0]
+        all_matches = []
+
+        # Helper hue distance
+        def _hue_dist(a: int, b: int) -> int:
+            d = abs(int(a) - int(b))
+            return min(d, 180 - d)
+
+        for t in templates:
+            base_gray = t.get('gray') if use_gray else None
+            base_bgr = t.get('bgr')
+            if base_bgr is None:
+                continue
+            for s in scales:
+                try:
+                    s = float(s)
+                except Exception:
+                    s = 1.0
+                if s <= 0:
+                    continue
+                # Prepare template at this scale
+                if s != 1.0:
+                    tw = max(1, int(base_bgr.shape[1] * s))
+                    th = max(1, int(base_bgr.shape[0] * s))
+                    templ_bgr = cv2.resize(base_bgr, (tw, th), interpolation=cv2.INTER_AREA)
+                    templ = cv2.cvtColor(templ_bgr, cv2.COLOR_BGR2GRAY) if use_gray else templ_bgr
+                else:
+                    templ_bgr = base_bgr
+                    templ = base_gray if use_gray else base_bgr
+                if templ is None:
+                    continue
+
+                # Ensure source is large enough
+                ih, iw = (src_gray.shape[:2] if use_gray else img_bgr.shape[:2])
+                thh, tww = templ.shape[:2]
+                if ih < thh or iw < tww or thh <= 0 or tww <= 0:
+                    continue
+
+                # Perform normalized correlation matching
+                res = cv2.matchTemplate(src_gray if use_gray else img_bgr, templ, cv2.TM_CCOEFF_NORMED)
+                
+                # Find all locations above threshold using non-maximum suppression
+                locations = np.where(res >= float(threshold))
+                for pt in zip(*locations[::-1]):  # Switch x,y coordinates
+                    x, y = pt
+                    w, h = int(tww), int(thh)
+                    score = float(res[y, x])
+
+                    # Optional color verification via mean HSV similarity
+                    if color_verify:
+                        roi = img_bgr[y:y+h, x:x+w]
+                        if roi.size == 0:
+                            continue
+                        th_, ts_, tv_ = _mean_hsv(templ_bgr)
+                        rh_, rs_, rv_ = _mean_hsv(roi)
+                        dh, ds, dv = [int(v) for v in color_tolerance_hsv]
+                        if not (_hue_dist(th_, rh_) <= dh and abs(int(ts_) - int(rs_)) <= ds and abs(int(tv_) - int(rv_)) <= dv):
+                            continue
+
+                    all_matches.append({
+                        'template': str(t.get('name', 'unknown')),
+                        'bbox': (int(x), int(y), int(w), int(h)),
+                        'score': score,
+                    })
+        
+        # Sort by score (highest first) and remove overlapping matches
+        all_matches.sort(key=lambda x: x['score'], reverse=True)
+        
+        # Simple non-maximum suppression to avoid clicking overlapping regions
+        filtered_matches = []
+        for match in all_matches:
+            x1, y1, w1, h1 = match['bbox']
+            is_overlapping = False
+            
+            for existing in filtered_matches:
+                x2, y2, w2, h2 = existing['bbox']
+                # Check if rectangles overlap significantly (>50% area)
+                overlap_x = max(0, min(x1 + w1, x2 + w2) - max(x1, x2))
+                overlap_y = max(0, min(y1 + h1, y2 + h2) - max(y1, y2))
+                overlap_area = overlap_x * overlap_y
+                area1 = w1 * h1
+                area2 = w2 * h2
+                if overlap_area > 0.5 * min(area1, area2):
+                    is_overlapping = True
+                    break
+            
+            if not is_overlapping:
+                filtered_matches.append(match)
+        
+        return filtered_matches
+    except Exception:
+        return []
+
 def download_vietnamese_traineddata(tesseract_path: str) -> bool:
     """Download Vietnamese traineddata file if missing"""
     import os

@@ -22,14 +22,23 @@ class AutoHotkeyClicker:
         self._reader_thread = None
         self._running = False
         
-        # Path to AutoHotkey script
-        self.script_path = os.path.join(os.path.dirname(__file__), "..", "autohotkey_clicker.ahk")
+        # Path to AutoHotkey script - use autoclick.ahk directly
+        self.script_path = os.path.join(os.path.dirname(__file__), "..", "autoclick.ahk")
         
     def start_autohotkey(self) -> bool:
         """Start the AutoHotkey script process"""
         with self._lock:
+            # Check if process is already running and healthy
             if self.process and self.process.poll() is None:
-                return True  # Already running
+                print(f"[DEBUG] AutoHotkey process already running (PID: {self.process.pid})")
+                # Test if it's responsive
+                test_response = self._send_command("PING", timeout=2.0)
+                if test_response == "PONG":
+                    print("[DEBUG] Existing AutoHotkey process is responsive")
+                    return True
+                else:
+                    print("[DEBUG] Existing process not responsive, restarting...")
+                    self.stop_autohotkey()
             
             try:
                 # Check if AutoHotkey is installed
@@ -38,33 +47,71 @@ class AutoHotkeyClicker:
                     print("[ERROR] AutoHotkey not found. Please install AutoHotkey from https://autohotkey.com")
                     return False
                 
-                # Start AutoHotkey script
-                self.process = subprocess.Popen(
-                    [ahk_path, self.script_path],
-                    stdin=subprocess.PIPE,
-                    stdout=subprocess.PIPE,
-                    stderr=subprocess.PIPE,
-                    text=True,
-                    bufsize=0
-                )
+                script_path = os.path.join(os.path.dirname(__file__), '..', 'autoclick.ahk')
+                script_path = os.path.abspath(script_path)
                 
+                if not os.path.exists(script_path):
+                    print(f"[ERROR] AutoHotkey script not found at: {script_path}")
+                    return False
+                
+                print(f"[DEBUG] Starting AutoHotkey with timeout protection...")
+                print(f"[DEBUG] Executable: {ahk_path}")
+                print(f"[DEBUG] Script: {script_path}")
+                
+                # Start process with timeout protection
                 self._running = True
-                
-                # Start response reader thread
-                self._reader_thread = threading.Thread(target=self._read_responses, daemon=True)
-                self._reader_thread.start()
-                
-                # Test connection
-                if self._send_command("PING", timeout=2.0):
-                    print("[INFO] AutoHotkey clicker started successfully")
-                    return True
-                else:
-                    print("[ERROR] AutoHotkey clicker failed to respond")
-                    self.stop_autohotkey()
+                try:
+                    print("[DEBUG] Creating subprocess...")
+                    self.process = subprocess.Popen(
+                        [ahk_path, script_path],
+                        stdin=subprocess.PIPE,
+                        stdout=subprocess.PIPE,
+                        stderr=subprocess.PIPE,
+                        text=True,
+                        bufsize=0,
+                        creationflags=subprocess.CREATE_NO_WINDOW  # Hide AutoHotkey window
+                    )
+                    print(f"[DEBUG] Process created with PID: {self.process.pid}")
+                    
+                    # Give process time to initialize
+                    time.sleep(0.5)
+                    
+                    # Check if process is still running
+                    if self.process.poll() is not None:
+                        print(f"[ERROR] AutoHotkey process exited immediately with code: {self.process.poll()}")
+                        stderr_output = self.process.stderr.read()
+                        if stderr_output:
+                            print(f"[ERROR] AutoHotkey stderr: {stderr_output}")
+                        return False
+                    
+                    print("[DEBUG] Starting response reader thread...")
+                    # Start response reader thread
+                    self._reader_thread = threading.Thread(target=self._read_responses, daemon=True)
+                    self._reader_thread.start()
+                    
+                    # Test connection with shorter timeout
+                    print("[DEBUG] Testing AutoHotkey connection with PING...")
+                    ping_response = self._send_command("PING", timeout=5.0)
+                    print(f"[DEBUG] PING response: '{ping_response}'")
+                    
+                    if ping_response == "PONG":
+                        print("[INFO] AutoHotkey clicker started successfully")
+                        return True
+                    else:
+                        print(f"[ERROR] AutoHotkey clicker failed to respond. Expected 'PONG', got: '{ping_response}'")
+                        # Check process status
+                        if self.process.poll() is not None:
+                            print(f"[ERROR] Process died with exit code: {self.process.poll()}")
+                        self.stop_autohotkey()
+                        return False
+                        
+                except Exception as e:
+                    print(f"[ERROR] Exception during process creation: {e}")
                     return False
                     
             except Exception as e:
                 print(f"[ERROR] Failed to start AutoHotkey: {e}")
+                self.stop_autohotkey()
                 return False
     
     def stop_autohotkey(self):
@@ -103,23 +150,85 @@ class AutoHotkeyClicker:
     
     def _find_autohotkey_exe(self) -> Optional[str]:
         """Find AutoHotkey executable"""
+        import os
+        
+        # AutoHotkey v1.1.37.02 installation paths only
         possible_paths = [
+            # User specified AutoHotkey v1.1.37.02 location with U64 variant
+            r"C:\Program Files\AutoHotkey\v1.1.37.02\AutoHotkeyU64.exe",
+            r"C:\Program Files\AutoHotkey\v1.1.37.02\AutoHotkey.exe",
+            r"C:\Program Files (x86)\AutoHotkey\v1.1.37.02\AutoHotkeyU64.exe",
+            r"C:\Program Files (x86)\AutoHotkey\v1.1.37.02\AutoHotkey.exe",
+            
+            # User-specific installations
+            os.path.expanduser(r"~\AppData\Local\Programs\AutoHotkey\v1.1.37.02\AutoHotkeyU64.exe"),
+            os.path.expanduser(r"~\AppData\Local\Programs\AutoHotkey\v1.1.37.02\AutoHotkey.exe"),
+            
+            # Standard AutoHotkey v1.1 locations  
+            r"C:\Program Files\AutoHotkey\AutoHotkeyU64.exe",
             r"C:\Program Files\AutoHotkey\AutoHotkey.exe",
+            r"C:\Program Files (x86)\AutoHotkey\AutoHotkeyU64.exe",
             r"C:\Program Files (x86)\AutoHotkey\AutoHotkey.exe",
-            "AutoHotkey.exe"  # In PATH
+            os.path.expanduser(r"~\AppData\Local\Programs\AutoHotkey\AutoHotkeyU64.exe"),
+            os.path.expanduser(r"~\AppData\Local\Programs\AutoHotkey\AutoHotkey.exe"),
+            
+            # Portable installations in common locations
+            r"C:\AutoHotkey\v1.1.37.02\AutoHotkeyU64.exe",
+            r"C:\AutoHotkey\v1.1.37.02\AutoHotkey.exe",
+            r"C:\Tools\AutoHotkey\v1.1.37.02\AutoHotkeyU64.exe",
+            r"C:\Tools\AutoHotkey\v1.1.37.02\AutoHotkey.exe",
+            r"C:\AutoHotkey\AutoHotkeyU64.exe",
+            r"C:\AutoHotkey\AutoHotkey.exe",
+            r"C:\Tools\AutoHotkey\AutoHotkeyU64.exe",
+            r"C:\Tools\AutoHotkey\AutoHotkey.exe",
+            
+            # Scoop package manager
+            os.path.expanduser(r"~\scoop\apps\autohotkey\current\AutoHotkeyU64.exe"),
+            os.path.expanduser(r"~\scoop\apps\autohotkey\current\AutoHotkey.exe"),
+            
+            # In PATH
+            "AutoHotkeyU64.exe",
+            "AutoHotkey.exe"
         ]
         
-        for path in possible_paths:
-            if os.path.exists(path):
-                return path
+        print(f"[DEBUG] Searching for AutoHotkey executable...")
         
-        # Try to find in PATH
+        for path in possible_paths:
+            expanded_path = os.path.expandvars(path)
+            print(f"[DEBUG] Checking: {expanded_path}")
+            if os.path.exists(expanded_path):
+                print(f"[DEBUG] Found AutoHotkey at: {expanded_path}")
+                return expanded_path
+        
+        # Try to find in PATH using where command
         try:
+            print(f"[DEBUG] Searching in PATH with 'where' command...")
             result = subprocess.run(["where", "AutoHotkey.exe"], 
                                   capture_output=True, text=True, check=True)
-            return result.stdout.strip().split('\n')[0]
-        except Exception:
-            pass
+            if result.stdout.strip():
+                path = result.stdout.strip().split('\n')[0]
+                print(f"[DEBUG] Found AutoHotkey in PATH: {path}")
+                return path
+        except Exception as e:
+            print(f"[DEBUG] PATH search failed: {e}")
+        
+        # Try PowerShell Get-Command as last resort
+        try:
+            print(f"[DEBUG] Trying PowerShell Get-Command...")
+            result = subprocess.run([
+                "powershell", "-Command", 
+                "Get-Command AutoHotkey -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Source"
+            ], capture_output=True, text=True, check=True)
+            if result.stdout.strip():
+                path = result.stdout.strip()
+                print(f"[DEBUG] Found AutoHotkey via PowerShell: {path}")
+                return path
+        except Exception as e:
+            print(f"[DEBUG] PowerShell search failed: {e}")
+        
+        print(f"[ERROR] AutoHotkey v1.1.37.02 not found in any common locations")
+        print(f"[INFO] Please install AutoHotkey v1.1.37.02 from https://autohotkey.com/download/1.1/")
+        print(f"[INFO] This script requires AutoHotkey v1.1 (not v2) for compatibility")
         
         return None
     
@@ -140,22 +249,27 @@ class AutoHotkeyClicker:
     def _send_command(self, command: str, timeout: float = 5.0) -> Optional[str]:
         """Send command to AutoHotkey and wait for response"""
         if not self.process or self.process.poll() is not None:
+            print(f"[DEBUG] Cannot send command - process not running")
             return None
         
         try:
+            print(f"[DEBUG] Sending command: '{command}'")
             # Send command
             self.process.stdin.write(f"{command}\n")
             self.process.stdin.flush()
+            print(f"[DEBUG] Command sent, waiting for response...")
             
             # Wait for response
             start_time = time.time()
             while time.time() - start_time < timeout:
                 try:
                     response = self._response_queue.get(timeout=0.1)
+                    print(f"[DEBUG] Received response: '{response}'")
                     return response
                 except queue.Empty:
                     continue
             
+            print(f"[DEBUG] Command timeout after {timeout} seconds")
             return None
             
         except Exception as e:
@@ -164,20 +278,43 @@ class AutoHotkeyClicker:
     
     def bind_to_window(self, title_substring: str = None, process_name: str = None) -> bool:
         """Bind to a specific window for targeted clicking"""
-        if not self.start_autohotkey():
-            return False
+        print(f"[DEBUG] bind_to_window called with title_substring='{title_substring}', process_name='{process_name}'")
+        
+        # Check if AutoHotkey is already running, don't restart unnecessarily
+        if not self.process or self.process.poll() is not None:
+            print("[DEBUG] AutoHotkey not running, starting...")
+            if not self.start_autohotkey():
+                print("[DEBUG] Failed to start AutoHotkey")
+                return False
+        else:
+            print(f"[DEBUG] AutoHotkey already running with PID: {self.process.pid}")
         
         target = title_substring or process_name
         if not target:
+            print("[DEBUG] No target specified")
             return False
         
-        # Check if window exists
-        response = self._send_command(f"GET_WINDOW|{target}")
+        print(f"[DEBUG] Process status: PID={self.process.pid if self.process else 'None'}, Poll={self.process.poll() if self.process else 'None'}")
+        print(f"[DEBUG] Sending GET_WINDOW command for target: '{target}'")
+        
+        # Check if window exists with extended timeout
+        response = self._send_command(f"GET_WINDOW|{target}", timeout=10.0)
+        print(f"[DEBUG] GET_WINDOW response: '{response}' (type: {type(response)})")
+        
         if response and response.startswith("WINDOW_FOUND"):
             self.target_window = target
-            self._send_command(f"SET_TARGET|{target}")
+            set_response = self._send_command(f"SET_TARGET|{target}", timeout=5.0)
+            print(f"[DEBUG] SET_TARGET response: '{set_response}'")
+            print(f"[DEBUG] Successfully bound to window: '{target}'")
             return True
+        elif response is None:
+            print("[DEBUG] No response received from AutoHotkey - communication failed")
+        elif response == "WINDOW_NOT_FOUND":
+            print(f"[DEBUG] Window '{target}' not found by AutoHotkey")
+        else:
+            print(f"[DEBUG] Unexpected response: '{response}'")
         
+        print(f"[DEBUG] Window binding failed for target: '{target}'")
         return False
     
     def is_bound(self) -> bool:
@@ -194,7 +331,7 @@ class AutoHotkeyClicker:
     
     def click_at_position(self, x_screen: int, y_screen: int, action: str = "click") -> bool:
         """
-        Click at screen position using AutoHotkey
+        Click at screen position using AutoHotkey with improved AutoClick function
         
         Args:
             x_screen: Screen X coordinate
@@ -207,24 +344,51 @@ class AutoHotkeyClicker:
         if not self.start_autohotkey():
             return False
         
-        # Prepare command parameters
-        window = self.target_window if self.target_window else ""
+        # Use the new AutoClick function format from autoclick.ahk
         delay = 100  # Default click delay
         clicks = 1   # Default number of clicks
-        wait = 1000  # Default wait for click
         
-        # Send click command
-        command = f"CLICK|{x_screen}|{y_screen}|{action}|{window}|{delay}|{clicks}|{wait}"
+        # Send AutoClick command with new format
+        command = f"AUTOCLICK|{x_screen}|{y_screen}|{action}|{delay}|{clicks}"
         response = self._send_command(command)
         
         if response and response.startswith("CLICK_SUCCESS"):
-            print(f"[DEBUG] AutoHotkey click successful: ({x_screen}, {y_screen})")
+            print(f"[DEBUG] AutoHotkey AutoClick successful: ({x_screen}, {y_screen})")
             return True
         elif response and response.startswith("CLICK_FAILED"):
-            print(f"[DEBUG] AutoHotkey click failed: {response}")
+            print(f"[DEBUG] AutoHotkey AutoClick failed: {response}")
             return False
         else:
-            print(f"[DEBUG] AutoHotkey click timeout or no response")
+            print(f"[DEBUG] AutoHotkey AutoClick timeout or no response")
+            return False
+    
+    def multi_click_at_position(self, x_screen: int, y_screen: int, click_count: int = 1) -> bool:
+        """
+        Multi-click at screen position using AutoHotkey
+        
+        Args:
+            x_screen: Screen X coordinate
+            y_screen: Screen Y coordinate  
+            click_count: Number of clicks to perform
+            
+        Returns:
+            True if multi-click was sent successfully
+        """
+        if not self.start_autohotkey():
+            return False
+        
+        # Use MultiClickAt function from autoclick.ahk
+        command = f"MULTICLICK|{x_screen}|{y_screen}|{click_count}"
+        response = self._send_command(command)
+        
+        if response and response.startswith("CLICK_SUCCESS"):
+            print(f"[DEBUG] AutoHotkey MultiClick successful: ({x_screen}, {y_screen}) x{click_count}")
+            return True
+        elif response and response.startswith("CLICK_FAILED"):
+            print(f"[DEBUG] AutoHotkey MultiClick failed: {response}")
+            return False
+        else:
+            print(f"[DEBUG] AutoHotkey MultiClick timeout or no response")
             return False
     
     def get_available_windows(self) -> List[Dict[str, Any]]:
@@ -250,8 +414,20 @@ class AutoHotkeyClicker:
                     if len(parts) >= 8:
                         # Restore pipe characters in title
                         title = parts[2].replace("{PIPE}", "|")
+                        
+                        # Handle hexadecimal HWND values from AutoHotkey
+                        try:
+                            hwnd_str = parts[1].strip()
+                            if hwnd_str.startswith('0x'):
+                                hwnd = int(hwnd_str, 16)  # Parse as hexadecimal
+                            else:
+                                hwnd = int(hwnd_str)      # Parse as decimal
+                        except ValueError:
+                            print(f"[WARNING] Invalid HWND format: {parts[1]}")
+                            continue
+                        
                         windows.append({
-                            "hwnd": int(parts[1]),
+                            "hwnd": hwnd,
                             "title": title,
                             "class": parts[3],
                             "window_rect": (int(parts[4]), int(parts[5]), 

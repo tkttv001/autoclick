@@ -15,6 +15,7 @@ from .ocr_engine import (
     normalize_vietnamese,
     load_image_templates,
     match_templates_any,
+    match_templates_all,
 )
 from .autohotkey_clicker import autohotkey_clicker
 
@@ -51,9 +52,8 @@ def click_at_position(x: int, y: int, action: str = "click", wait_for_click: flo
     """Move mouse and perform clicks with timing control"""
     print(f"[DEBUG] click_at_position called: ({x}, {y}), action={action}")
     
-    # Skip moving the real mouse when using WinMsg on a bound window
-    should_move = not (autohotkey_clicker.click_backend == "winmsg" and autohotkey_clicker.is_bound())
-    print(f"[DEBUG] Should move mouse: {should_move}")
+    # Skip moving the real mouse when using AutoHotkey (it handles positioning internally)
+    should_move = autohotkey_clicker.click_backend != "autohotkey"
 
     if should_move:
         print(f"[DEBUG] Moving mouse to ({x}, {y})")
@@ -228,28 +228,12 @@ def click_text_sequence(steps: List[Step],
                                     result = cand
                                     break
                     
-                    # Collect all matching boxes for grouping-by-Y logging (non-intrusive)
+                    # Always collect matching boxes for potential multi-click, but use different logic
                     match_boxes: List[Tuple[int, int, int, int]] = []
+                    is_multi = step.get("isMulti", False)
+                    
+                    # Collect all matches regardless of isMulti setting for better control
                     if not row_require_any:
-                        if granularity == "line":
-                            for ln in lines:
-                                line_text_norm = normalize_vietnamese(str(ln.get('text', ''))).strip()
-                                if match_type == "exact":
-                                    if line_text_norm == t_norm:
-                                        match_boxes.append(tuple(ln.get('bbox', (0, 0, 0, 0))))
-                                else:  # contains or fuzzy -> treat as contains
-                                    if t_norm and (t_norm in line_text_norm):
-                                        match_boxes.append(tuple(ln.get('bbox', (0, 0, 0, 0))))
-                        else:
-                            for tok in lines:
-                                tok_text_norm = normalize_vietnamese(str(tok.get('text', ''))).strip()
-                                if match_type == "exact":
-                                    if tok_text_norm == t_norm:
-                                        match_boxes.append(tuple(tok.get('bbox', (0, 0, 0, 0))))
-                                else:
-                                    if t_norm and (t_norm in tok_text_norm):
-                                        match_boxes.append(tuple(tok.get('bbox', (0, 0, 0, 0))))
-                    else:
                         if granularity == "line":
                             for ln in lines:
                                 line_text_norm = normalize_vietnamese(str(ln.get('text', ''))).strip()
@@ -257,10 +241,21 @@ def click_text_sequence(steps: List[Step],
                                     if match_type == "exact":
                                         if line_text_norm == t_norm:
                                             match_boxes.append(tuple(ln.get('bbox', (0, 0, 0, 0))))
-                                    else:
+                                    else:  # contains or fuzzy -> treat as contains
                                         if t_norm and (t_norm in line_text_norm):
                                             match_boxes.append(tuple(ln.get('bbox', (0, 0, 0, 0))))
-                        else:
+                        elif granularity == "token":
+                            for ln in lines:
+                                for tok in ln.get('tokens', []):
+                                    tok_text_norm = normalize_vietnamese(str(tok.get('text', ''))).strip()
+                                    if any(r in tok_text_norm for r in req_norms):
+                                        if match_type == "exact":
+                                            if tok_text_norm == t_norm:
+                                                match_boxes.append(tuple(tok.get('bbox', (0, 0, 0, 0))))
+                                        else:
+                                            if t_norm and (t_norm in tok_text_norm):
+                                                match_boxes.append(tuple(tok.get('bbox', (0, 0, 0, 0))))
+                        else:  # granularity == "row"
                             groups = group_chars_by_axis(lines, axis="y", tolerance=row_tolerance, letters_only=False)
                             for grp in groups:
                                 row_text = " ".join(str(tok.get('text', '')) for tok in grp).strip()
@@ -294,21 +289,48 @@ def click_text_sequence(steps: List[Step],
                             logger("🧮 Step " + str(idx) + ": grouped matches by Y -> " + "; ".join(parts))
                             groups_logged = True
                     
+                    # Check if we found any matches
                     if result:
-                        # Calculate click position with offset
-                        bbox = result['bbox']
-                        click_x = scan_region[0] + bbox[0] + bbox[2] // 2
-                        click_y = scan_region[1] + bbox[1] + bbox[3] // 2
-                        
-                        # Apply offset
-                        click_x += offset.get("right", 0) - offset.get("left", 0)
-                        click_y += offset.get("down", 0) - offset.get("up", 0)
-                        
-                        # Perform click
-                        logger(f"✅ Found '{text}' at ({click_x}, {click_y})")
                         wait_for_click = step.get("wait_for_click", 1.0)
                         number_of_clicks = step.get("number_of_clicks", 1)
-                        click_at_position(click_x, click_y, action, wait_for_click, number_of_clicks)
+                        
+                        # New logic: Use isMulti to determine click behavior, not match collection
+                        logger(f"🔍 Debug: is_multi={is_multi}, total_matches={len(match_boxes) if match_boxes else 0}")
+                        
+                        if is_multi and len(match_boxes) > 1:
+                            # Multi-click mode: click all positions
+                            logger(f"✅ Multi-click mode: Found {len(match_boxes)} matches for '{text}'")
+                            
+                            for i, (bx, by, bw, bh) in enumerate(match_boxes):
+                                if bw > 0 and bh > 0:
+                                    click_x = scan_region[0] + int(bx + bw // 2)
+                                    click_y = scan_region[1] + int(by + bh // 2)
+                                    
+                                    # Apply offset
+                                    click_x += offset.get("right", 0) - offset.get("left", 0)
+                                    click_y += offset.get("down", 0) - offset.get("up", 0)
+                                    
+                                    logger(f"🖱️ Multi-click {i+1}/{len(match_boxes)} at ({click_x}, {click_y})")
+                                    click_at_position(click_x, click_y, action, wait_for_click, number_of_clicks)
+                                    
+                                    # Small delay between multiple clicks (user configurable)
+                                    multi_click_delay = step.get("multi_click_delay", 100) / 1000.0  # Convert ms to seconds
+                                    if i < len(match_boxes) - 1:
+                                        time.sleep(multi_click_delay)
+                        else:
+                            # Single click mode: always use the first result from find_text_in_lines
+                            bbox = result['bbox']
+                            click_x = scan_region[0] + bbox[0] + bbox[2] // 2
+                            click_y = scan_region[1] + bbox[1] + bbox[3] // 2
+                            
+                            # Apply offset
+                            click_x += offset.get("right", 0) - offset.get("left", 0)
+                            click_y += offset.get("down", 0) - offset.get("up", 0)
+                            
+                            # Perform single click
+                            logger(f"✅ Single-click mode: Found '{text}' at ({click_x}, {click_y})")
+                            click_at_position(click_x, click_y, action, wait_for_click, number_of_clicks)
+                        
                         found = True
                         
                         # Wait before next step
@@ -450,23 +472,76 @@ def click_image_sequence(
                         ),
                     )
 
-                    if result:
-                        bx, by, bw, bh = result['bbox']
-                        click_x = scan_region[0] + bx + bw // 2
-                        click_y = scan_region[1] + by + bh // 2
-                        # Apply offset
-                        click_x += offset.get("right", 0) - offset.get("left", 0)
-                        click_y += offset.get("down", 0) - offset.get("up", 0)
+                    # Check if isMulti is enabled for this step
+                    is_multi = step.get("isMulti", False)
+                    wait_for_click = step.get("wait_for_click", 1.0)
+                    number_of_clicks = step.get("number_of_clicks", 1)
+                    
+                    if is_multi:
+                        # Get all matches for multi-click
+                        all_results = match_templates_all(
+                            img_bgr,
+                            cand,
+                            threshold=float(threshold),
+                            use_gray=True,
+                            scales=scales,
+                            color_verify=bool(color_verify),
+                            color_tolerance_hsv=(
+                                int(color_tolerance_hsv[0]),
+                                int(color_tolerance_hsv[1]),
+                                int(color_tolerance_hsv[2]),
+                            ),
+                        )
+                        
+                        if all_results:
+                            if len(all_results) > 1:
+                                logger(f"✅ Found {len(all_results)} template matches - clicking all positions")
+                                for i, match in enumerate(all_results):
+                                    bx, by, bw, bh = match['bbox']
+                                    click_x = scan_region[0] + bx + bw // 2
+                                    click_y = scan_region[1] + by + bh // 2
+                                    # Apply offset
+                                    click_x += offset.get("right", 0) - offset.get("left", 0)
+                                    click_y += offset.get("down", 0) - offset.get("up", 0)
 
-                        logger(f"✅ Found template '{result['template']}' (score={result['score']:.2f}) at ({click_x}, {click_y})")
-                        wait_for_click = step.get("wait_for_click", 1.0)
-                        number_of_clicks = step.get("number_of_clicks", 1)
-                        click_at_position(click_x, click_y, action, wait_for_click, number_of_clicks)
-                        found = True
+                                    logger(f"🖱️ Clicking match {i+1}/{len(all_results)}: '{match['template']}' (score={match['score']:.2f}) at ({click_x}, {click_y})")
+                                    click_at_position(click_x, click_y, action, wait_for_click, number_of_clicks)
+                                    
+                                    # Small delay between multiple clicks (user configurable)
+                                    multi_click_delay = step.get("multi_click_delay", 100) / 1000.0  # Convert ms to seconds
+                                    if i < len(all_results) - 1:
+                                        time.sleep(multi_click_delay)
+                            else:
+                                # Single match
+                                match = all_results[0]
+                                bx, by, bw, bh = match['bbox']
+                                click_x = scan_region[0] + bx + bw // 2
+                                click_y = scan_region[1] + by + bh // 2
+                                # Apply offset
+                                click_x += offset.get("right", 0) - offset.get("left", 0)
+                                click_y += offset.get("down", 0) - offset.get("up", 0)
 
-                        if wait_time > 0:
-                            logger(f"⏳ Waiting {wait_time}s...")
-                            responsive_sleep(wait_time)
+                                logger(f"✅ Found template '{match['template']}' (score={match['score']:.2f}) at ({click_x}, {click_y})")
+                                click_at_position(click_x, click_y, action, wait_for_click, number_of_clicks)
+                            
+                            found = True
+                    else:
+                        # Single click mode (original behavior)
+                        if result:
+                            bx, by, bw, bh = result['bbox']
+                            click_x = scan_region[0] + bx + bw // 2
+                            click_y = scan_region[1] + by + bh // 2
+                            # Apply offset
+                            click_x += offset.get("right", 0) - offset.get("left", 0)
+                            click_y += offset.get("down", 0) - offset.get("up", 0)
+
+                            logger(f"✅ Found template '{result['template']}' (score={result['score']:.2f}) at ({click_x}, {click_y})")
+                            click_at_position(click_x, click_y, action, wait_for_click, number_of_clicks)
+                            found = True
+
+                    if found and wait_time > 0:
+                        logger(f"⏳ Waiting {wait_time}s...")
+                        responsive_sleep(wait_time)
                     else:
                         # Not found, check timeout then retry
                         if (time.time() - start_time) > float(step_timeout_seconds):
@@ -811,11 +886,19 @@ def click_optimized_sequence(
                         logger(f"❌ Step {idx}: Error during verification: {e}")
                     stable_count = 0
             
+            # Store the last verification image for reuse in subsequent steps
+            last_verify_image = current_img if 'current_img' in locals() else None
+            
             if enable_logging:
                 if verification_count >= verify_count_limit:
                     logger(f"⏰ Step {idx}: Verification reached count limit ({verify_count_limit}) - proceeding anyway")
                 else:
                     logger(f"✅ Step {idx}: Verification complete - proceeding with subsequent steps")
+                    
+            # Make the last verify image available to subsequent steps
+            if last_verify_image is not None:
+                step['_cached_verify_image'] = last_verify_image
+                logger(f"💾 Step {idx}: Cached verification image for reuse")
         
         # Regular step processing (non-verification)
         mode = step.get("mode", "image")
@@ -837,11 +920,23 @@ def click_optimized_sequence(
             continue
         
         try:
-            # Take fresh screenshot for each step
-            img_bgr = screenshot_region(scan_region)
-            if img_bgr is None:
-                logger(f"❌ Step {idx}: Failed to capture screenshot")
-                continue
+            # Check if we can reuse cached verify image from previous step
+            cached_image = None
+            if idx > 1:
+                prev_step = steps[idx-2]  # Previous step (0-indexed)
+                cached_image = prev_step.get('_cached_verify_image')
+                
+            if cached_image is not None:
+                img_bgr = cached_image
+                if enable_logging:
+                    logger(f"🔄 Step {idx}: Reusing cached verification image (performance optimization)")
+            else:
+                # Capture screenshot for this step
+                img_bgr = screenshot_region(scan_region)
+                if img_bgr is None:
+                    if enable_logging:
+                        logger(f"❌ Step {idx}: Failed to capture screenshot")
+                    continue
             
             click_x, click_y = None, None
             

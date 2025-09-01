@@ -254,6 +254,11 @@ class RegionPicker:
             except (AttributeError, tk.TclError):
                 # Root window doesn't exist or Tk error
                 pass
+            
+            # Add small delay to ensure window is hidden
+            import time
+            time.sleep(0.1)
+            
             img_bgr = screenshot_region(region)
             
             # Detect text using enhanced OCR

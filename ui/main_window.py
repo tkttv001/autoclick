@@ -388,12 +388,22 @@ class AutoClickApp(tk.Tk):
     
     def _create_result_panel(self, parent):
         """Create Result panel (right column)"""
-        result_frame = ttk.LabelFrame(parent, text="Log", padding=10)
-        result_frame.pack(side="right", fill="both", expand=True, padx=(5, 0))
+        self.result_frame = ttk.LabelFrame(parent, text="Log", padding=10)
+        self.result_frame.pack(side="right", fill="both", expand=True, padx=(5, 0))
         
         # Log only (full height)
-        self.log_text = ScrolledText(result_frame, height=20, font=("Consolas", 9))
+        self.log_text = ScrolledText(self.result_frame, height=20, font=("Consolas", 9))
         self.log_text.pack(fill="both", expand=True)
+        
+        # Bind logging toggle to show/hide panel
+        self.var_enable_logging.trace_add("write", self._toggle_log_panel)
+    
+    def _toggle_log_panel(self, *args):
+        """Show/hide log panel based on logging setting"""
+        if self.var_enable_logging.get():
+            self.result_frame.pack(side="right", fill="both", expand=True, padx=(5, 0))
+        else:
+            self.result_frame.pack_forget()
 
     # -------- Event Handlers --------
     def _toggle_start_stop(self):
@@ -433,6 +443,7 @@ class AutoClickApp(tk.Tk):
             "number_of_clicks": 1,
             "verify_delay": 0,
             "isStepVerify": False,
+            "isMulti": True,  # Default to true for new steps
             "row_any": row_any_raw,
             "row_tolerance": row_tol,
             "offset": {"left": 0, "right": 0, "up": 0, "down": 0},
@@ -553,6 +564,7 @@ class AutoClickApp(tk.Tk):
                     "number_of_clicks": step.get("number_of_clicks", 1),
                     "verify_delay": step.get("verify_delay", 0),
                     "isStepVerify": step.get("isStepVerify", False),
+                    "isMulti": step.get("isMulti", False),
                     "verify_interval": step.get("verify_interval", 30),
                     "verify_count_limit": step.get("verify_count_limit", 30),
                     "verify_region": step.get("verify_region", ""),
@@ -647,6 +659,7 @@ class AutoClickApp(tk.Tk):
                 "verify_interval": step_data.get("verify_interval", 1000),
                 "verify_region": step_data.get("verify_region", ""),
                 "isStepVerify": step_data.get("isStepVerify", False),
+                "isMulti": step_data.get("isMulti", False),
             }
             for step_data in self.steps_data
         ]
@@ -756,6 +769,7 @@ class AutoClickApp(tk.Tk):
                     "number_of_clicks": step.get("number_of_clicks", 1),
                     "verify_delay": step.get("verify_delay", 0),
                     "isStepVerify": step.get("isStepVerify", False),
+                    "isMulti": step.get("isMulti", False),  # Default to True for backward compatibility
                     # Handle legacy row parameter names
                     "row_any": step.get("row_any", step.get("row_require_any", "")),
                     "row_tolerance": step.get("row_tolerance", 5),
@@ -869,6 +883,20 @@ class AutoClickApp(tk.Tk):
         clicks_var = tk.IntVar(value=step_data.get("number_of_clicks", 1))
         ttk.Spinbox(timing_grid, from_=1, to=20, increment=1, textvariable=clicks_var, width=8).grid(row=0, column=3, sticky="w")
         
+        # Multi-Click Section
+        multi_frame = ttk.LabelFrame(main_frame, text="🎯 Multi-Click Settings", padding=10)
+        multi_frame.pack(fill="x", pady=(0, 10))
+        
+        is_multi_var = tk.BooleanVar(value=step_data.get("isMulti", False))
+        multi_check = ttk.Checkbutton(multi_frame, text="Click all found positions (when multiple matches)", variable=is_multi_var)
+        multi_check.pack(anchor="w", pady=5)
+        
+        # Info label for multi-click logic
+        multi_info_frame = ttk.Frame(multi_frame)
+        multi_info_frame.pack(fill="x", pady=2)
+        ttk.Label(multi_info_frame, text="ℹ️ When enabled: clicks all matching positions. When disabled: clicks only first match", 
+                 foreground="gray").pack(anchor="w")
+        
         # Verification Section
         verify_frame = ttk.LabelFrame(main_frame, text="🔍 Verification Settings", padding=10)
         verify_frame.pack(fill="x", pady=(0, 10))
@@ -877,45 +905,39 @@ class AutoClickApp(tk.Tk):
         verify_check = ttk.Checkbutton(verify_frame, text="This is a verification step", variable=verify_var)
         verify_check.pack(anchor="w", pady=5)
         
-        # Verification parameters (only shown when verification is enabled)
-        verify_params_frame = ttk.Frame(verify_frame)
-        verify_params_frame.pack(fill="x", pady=5)
+        # Verification content frame (initially hidden)
+        verify_content = ttk.Frame(verify_frame)
         
-        # Interval and Count Limit settings (side by side)
-        interval_frame = ttk.Frame(verify_params_frame)
-        interval_frame.pack(fill="x", pady=2)
+        # Verification parameters (compact)
+        verify_params_frame = ttk.Frame(verify_content)
+        verify_params_frame.pack(fill="x", pady=2)
         
-        ttk.Label(interval_frame, text="Interval (ms):").pack(side="left")
+        ttk.Label(verify_params_frame, text="Interval (ms):").grid(row=0, column=0, sticky="w", padx=(0, 5))
         verify_interval_var = tk.IntVar(value=step_data.get("verify_interval", 30))
-        verify_interval_spin = ttk.Spinbox(interval_frame, from_=10, to=1000, increment=10, 
-                                          textvariable=verify_interval_var, width=8)
-        verify_interval_spin.pack(side="left", padx=(5, 20))
+        ttk.Spinbox(verify_params_frame, from_=10, to=1000, increment=10, 
+                   textvariable=verify_interval_var, width=6).grid(row=0, column=1, sticky="w")
         
-        ttk.Label(interval_frame, text="Count Limit:").pack(side="left")
+        ttk.Label(verify_params_frame, text="Count Limit:").grid(row=0, column=2, sticky="w", padx=(10, 5))
         verify_count_var = tk.IntVar(value=step_data.get("verify_count_limit", 30))
-        verify_count_spin = ttk.Spinbox(interval_frame, from_=5, to=100, increment=5, 
-                                       textvariable=verify_count_var, width=8)
-        verify_count_spin.pack(side="left", padx=5)
+        ttk.Spinbox(verify_params_frame, from_=5, to=100, increment=5, 
+                   textvariable=verify_count_var, width=6).grid(row=0, column=3, sticky="w")
         
-        # Info label for verification logic
-        info_frame = ttk.Frame(verify_params_frame)
-        info_frame.pack(fill="x", pady=2)
-        ttk.Label(info_frame, text="ℹ️ Runs until image stable or count limit reached", 
-                 foreground="gray").pack(side="left")
-        
-        # Verification region setting
-        region_frame = ttk.Frame(verify_params_frame)
+        # Verification region (compact)
+        region_frame = ttk.Frame(verify_content)
         region_frame.pack(fill="x", pady=2)
         ttk.Label(region_frame, text="Verify Region:").pack(side="left")
         verify_region_var = tk.StringVar(value=step_data.get("verify_region", ""))
-        verify_region_entry = ttk.Entry(region_frame, textvariable=verify_region_var, width=20)
+        verify_region_entry = ttk.Entry(region_frame, textvariable=verify_region_var, width=15)
         verify_region_entry.pack(side="left", padx=5)
         
         def pick_verify_region():
             """Open region picker for verification region"""
             try:
+                # Hide dialog window to make region picking easier
+                dialog.withdraw()
+                
                 from ui.region_picker import RegionPicker
-                picker = RegionPicker(dialog)
+                picker = RegionPicker(self)  # Pass main app instance instead of dialog
                 result = picker.pick_region()
                 if result:
                     x, y, w, h = result
@@ -924,21 +946,20 @@ class AutoClickApp(tk.Tk):
                     self._log(f"📍 Verification region set: {region_str}")
             except Exception as e:
                 messagebox.showerror("Region Picker Error", f"Failed to open region picker: {str(e)}")
+            finally:
+                # Restore dialog window
+                dialog.deiconify()
+                dialog.lift()
+                dialog.focus_force()
         
-        verify_region_btn = ttk.Button(region_frame, text="📍 Pick", command=pick_verify_region, width=8)
+        verify_region_btn = ttk.Button(region_frame, text="📍 Pick", command=pick_verify_region, width=6)
         verify_region_btn.pack(side="left", padx=2)
         
         def toggle_verify_params():
             if verify_var.get():
-                verify_interval_spin.config(state="normal")
-                verify_count_spin.config(state="normal")
-                verify_region_entry.config(state="normal")
-                verify_region_btn.config(state="normal")
+                verify_content.pack(fill="x", pady=5)
             else:
-                verify_interval_spin.config(state="disabled")
-                verify_count_spin.config(state="disabled")
-                verify_region_entry.config(state="disabled")
-                verify_region_btn.config(state="disabled")
+                verify_content.pack_forget()
         
         verify_check.config(command=toggle_verify_params)
         toggle_verify_params()  # Initial state
@@ -954,6 +975,7 @@ class AutoClickApp(tk.Tk):
             step_data["action"] = action_var.get()
             step_data["wait_for_click"] = wait_var.get()
             step_data["number_of_clicks"] = clicks_var.get()
+            step_data["isMulti"] = is_multi_var.get()
             step_data["isStepVerify"] = verify_var.get()
             step_data["verify_interval"] = verify_interval_var.get()
             step_data["verify_count_limit"] = verify_count_var.get()
@@ -1007,6 +1029,10 @@ class AutoClickApp(tk.Tk):
     
     def _log(self, message: str):
         """Add message to log panel"""
+        # Check if logging is enabled
+        if not self.var_enable_logging.get():
+            return
+            
         timestamp = time.strftime("%H:%M:%S")
         log_message = f"[{timestamp}] {message}\n"
         
@@ -1120,6 +1146,7 @@ class AutoClickApp(tk.Tk):
                 "number_of_clicks": step_data.get("number_of_clicks", 1),
                 "verify_delay": step_data.get("verify_delay", 0),
                 "isStepVerify": step_data.get("isStepVerify", False),
+                "isMulti": step_data.get("isMulti", False),
                 "verify_interval": step_data.get("verify_interval", 30),
                 "verify_count_limit": step_data.get("verify_count_limit", 30),
                 "verify_region": step_data.get("verify_region", ""),
@@ -1184,83 +1211,126 @@ class AutoClickApp(tk.Tk):
     
     def _bind_to_window(self):
         """Bind to target window"""
-        from core.autohotkey_clicker import autohotkey_clicker
+        def bind_worker():
+            try:
+                self.after(0, lambda: self._log("🔄 Starting window binding process..."))
+                
+                from core.autohotkey_clicker import autohotkey_clicker
+                
+                target = self.var_target_window.get().strip()
+                if not target:
+                    self.after(0, lambda: messagebox.showwarning("Warning", "Please enter a window title"))
+                    return
+                
+                self.after(0, lambda: self._log(f"🔍 Searching for window: '{target}'"))
+                
+                # Set click backend
+                backend = self.var_click_backend.get()
+                autohotkey_clicker.set_click_backend(backend)
+                self.after(0, lambda: self._log(f"🔧 Using backend: {backend}"))
+                
+                # Try to bind to window (this will start AutoHotkey internally)
+                self.after(0, lambda: self._log(f"🔗 Attempting to bind to window..."))
+                success = autohotkey_clicker.bind_to_window(title_substring=target)
+                
+                # Update UI in main thread
+                if success:
+                    self.after(0, lambda: self.var_window_status.set(f"✅ Bound to: {target}"))
+                    self.after(0, lambda: self.window_status_label.configure(foreground="green"))
+                    self.after(0, lambda: self._log(f"🎯 Successfully bound to window: {target}"))
+                    self.after(0, lambda: self._log(f"🔧 Click backend: AutoHotkey"))
+                else:
+                    self.after(0, lambda: self.var_window_status.set("❌ Window not found"))
+                    self.after(0, lambda: self.window_status_label.configure(foreground="red"))
+                    self.after(0, lambda: self._log(f"❌ Failed to bind to window: {target}"))
+                    self.after(0, lambda: self._log("💡 Check console output for detailed debug information"))
+                    self.after(0, lambda: self._log("💡 Try using 'List' or 'All Windows' to find the correct window name"))
+                    
+            except Exception as e:
+                self.after(0, lambda: self._log(f"❌ Error binding to window: {e}"))
+                self.after(0, lambda: self.var_window_status.set("❌ Binding error"))
+                self.after(0, lambda: self.window_status_label.configure(foreground="red"))
         
-        target = self.var_target_window.get().strip()
-        if not target:
-            messagebox.showwarning("Warning", "Please enter a window title")
-            return
-        
-        # Set click backend
-        backend = self.var_click_backend.get()
-        autohotkey_clicker.set_click_backend(backend)
-        
-        # Try to bind to window
-        if autohotkey_clicker.bind_to_window(title_substring=target):
-            self.var_window_status.set(f"✅ Bound to: {target}")
-            self.window_status_label.configure(foreground="green")
-            self._log(f"🎯 Bound to window: {target}")
-            self._log(f"🔧 Click backend: AutoHotkey")
-        else:
-            self.var_window_status.set("❌ Window not found")
-            self.window_status_label.configure(foreground="red")
-            self._log(f"❌ Failed to bind to window: {target}")
+        # Run binding in separate thread to prevent UI freeze
+        threading.Thread(target=bind_worker, daemon=True).start()
     
     def _refresh_window_binding(self):
         """Refresh window binding status and try to reconnect"""
-        from core.autohotkey_clicker import autohotkey_clicker
+        def refresh_worker():
+            try:
+                from core.autohotkey_clicker import autohotkey_clicker
+                
+                target = self.var_target_window.get().strip()
+                if not target:
+                    self.after(0, lambda: self.var_window_status.set("❌ No target window"))
+                    self.after(0, lambda: self.window_status_label.configure(foreground="red"))
+                    return
+                
+                # Check if window is available now
+                windows = autohotkey_clicker.get_available_windows()
+                matching_windows = [w for w in windows if target.lower() in w.get('title', '').lower()]
+                
+                if matching_windows:
+                    # Try to bind to the first matching window
+                    success = autohotkey_clicker.bind_to_window(target)
+                    if success:
+                        self.after(0, lambda: self.var_window_status.set("✅ Window bound"))
+                        self.after(0, lambda: self.window_status_label.configure(foreground="green"))
+                        self.after(0, lambda: self._log(f"✅ Successfully bound to window: {matching_windows[0].get('title', '')}"))
+                    else:
+                        self.after(0, lambda: self.var_window_status.set("❌ Bind failed"))
+                        self.after(0, lambda: self.window_status_label.configure(foreground="red"))
+                        self.after(0, lambda: self._log(f"❌ Failed to bind to available window"))
+                else:
+                    self.after(0, lambda: self.var_window_status.set("❌ Window not available"))
+                    self.after(0, lambda: self.window_status_label.configure(foreground="red"))
+                    self.after(0, lambda: self._log(f"❌ Window '{target}' not found in available windows"))
+                    
+            except Exception as e:
+                self.after(0, lambda: self._log(f"❌ Error refreshing window binding: {e}"))
         
-        target = self.var_target_window.get().strip()
-        if not target:
-            self.var_window_status.set("❌ No target window")
-            self.window_status_label.configure(foreground="red")
-            return
-        
-        # Check if window is available now
-        windows = autohotkey_clicker.get_available_windows()
-        matching_windows = [w for w in windows if target.lower() in w.get('title', '').lower()]
-        
-        if matching_windows:
-            # Try to bind to the first matching window
-            if autohotkey_clicker.bind_to_window(target):
-                self.var_window_status.set("✅ Window bound")
-                self.window_status_label.configure(foreground="green")
-                self._log(f"✅ Successfully bound to window: {matching_windows[0].get('title', '')}")
-            else:
-                self.var_window_status.set("❌ Bind failed")
-                self.window_status_label.configure(foreground="red")
-                self._log(f"❌ Failed to bind to available window")
-        else:
-            self.var_window_status.set("❌ Window not available")
-            self.window_status_label.configure(foreground="red")
-            self._log(f"❌ Window '{target}' not found in available windows")
+        # Run refresh in separate thread to prevent UI freeze
+        threading.Thread(target=refresh_worker, daemon=True).start()
     
     def _show_all_windows(self):
         """Show detailed list of ALL visible windows with process info"""
-        from core.autohotkey_clicker import autohotkey_clicker
+        def show_windows_worker():
+            try:
+                from core.autohotkey_clicker import autohotkey_clicker
+                
+                # Use the existing autohotkey_clicker functionality
+                windows = autohotkey_clicker.get_available_windows()
+                
+                if not windows:
+                    self.after(0, lambda: messagebox.showinfo("No Windows", 
+                                      "No visible windows found.\n\n" +
+                                      "Possible causes:\n" +
+                                      "- AutoHotkey not installed\n" +
+                                      "- AutoHotkey script not running"))
+                    return
+                
+                # Process windows data in worker thread
+                all_windows = []
+                for win in windows:
+                    all_windows.append({
+                        'hwnd': win.get('hwnd', 0),
+                        'title': win.get('title', 'No Title'),
+                        'exe': 'Unknown',  # Process info not available from basic autohotkey_clicker
+                        'pid': win.get('pid', 0),
+                        'size': f"{win.get('client_size', (0,0))[0]}x{win.get('client_size', (0,0))[1]}" if win.get('client_size') else 'Unknown'
+                    })
+                
+                # Show dialog in main thread
+                self.after(0, lambda: self._create_windows_dialog(all_windows))
+                
+            except Exception as e:
+                self.after(0, lambda: self._log(f"❌ Error showing windows: {e}"))
         
-        # Use the existing autohotkey_clicker functionality
-        windows = autohotkey_clicker.get_available_windows()
-        
-        if not windows:
-            messagebox.showinfo("No Windows", 
-                              "No visible windows found.\n\n" +
-                              "Possible causes:\n" +
-                              "- AutoHotkey not installed\n" +
-                              "- AutoHotkey script not running")
-            return
-        
-        # Use windows data from autohotkey_clicker
-        all_windows = []
-        for win in windows:
-            all_windows.append({
-                'hwnd': win.get('hwnd', 0),
-                'title': win.get('title', 'No Title'),
-                'exe': 'Unknown',  # Process info not available from basic autohotkey_clicker
-                'pid': win.get('pid', 0),
-                'size': f"{win.get('client_size', (0,0))[0]}x{win.get('client_size', (0,0))[1]}" if win.get('client_size') else 'Unknown'
-            })
-        
+        # Run in separate thread to prevent UI freeze
+        threading.Thread(target=show_windows_worker, daemon=True).start()
+    
+    def _create_windows_dialog(self, all_windows):
+        """Create and show the windows selection dialog"""
         # Create detailed window display dialog
         dialog = tk.Toplevel(self)
         dialog.title(f"Tất cả cửa sổ hiện tại ({len(all_windows)} cửa sổ)")
@@ -1367,18 +1437,31 @@ class AutoClickApp(tk.Tk):
     
     def _show_window_list(self):
         """Show list of available windows"""
-        from core.autohotkey_clicker import autohotkey_clicker
+        def show_list_worker():
+            try:
+                from core.autohotkey_clicker import autohotkey_clicker
+                
+                windows = autohotkey_clicker.get_available_windows()
+                if not windows:
+                    self.after(0, lambda: messagebox.showinfo("No Windows", 
+                                      "No visible windows found.\n\n" +
+                                      "Possible solutions:\n" +
+                                      "• Open the Thien Long game first\n" +
+                                      "• Try using 'Global (Move mouse)' mode instead\n" +
+                                      "• Check if the game window has a different title"))
+                    return
+                
+                # Show dialog in main thread
+                self.after(0, lambda: self._create_window_list_dialog(windows))
+                
+            except Exception as e:
+                self.after(0, lambda: self._log(f"❌ Error showing window list: {e}"))
         
-        windows = autohotkey_clicker.get_available_windows()
-        if not windows:
-            messagebox.showinfo("No Windows", 
-                              "No visible windows found.\n\n" +
-                              "Possible solutions:\n" +
-                              "• Open the Thien Long game first\n" +
-                              "• Try using 'Global (Move mouse)' mode instead\n" +
-                              "• Check if the game window has a different title")
-            return
-        
+        # Run in separate thread to prevent UI freeze
+        threading.Thread(target=show_list_worker, daemon=True).start()
+    
+    def _create_window_list_dialog(self, windows):
+        """Create and show the window list dialog"""
         # Create window selection dialog
         dialog = tk.Toplevel(self)
         dialog.title("Select Target Window")
